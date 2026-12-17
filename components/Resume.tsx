@@ -18,6 +18,7 @@ import {
 export default function Resume() {
   const [visible, setVisible] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [resumeUrl, setResumeUrl] = useState<string | null>(null);
 
   const cardRef = useRef<HTMLDivElement>(null);
 
@@ -33,13 +34,56 @@ export default function Resume() {
         }
       },
       {
-        threshold: 0.12,
+        // Trigger as soon as any part of this tall section enters the viewport.
+        // A higher threshold can prevent visibility on long pages.
+        threshold: 0,
+        rootMargin: "0px 0px 0px 0px",
       }
     );
 
     observer.observe(section);
 
     return () => observer.disconnect();
+  }, []);
+
+  // Load the latest resume uploaded from the admin dashboard.
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadLatestResume() {
+      try {
+        const response = await fetch("/api/resume", {
+          cache: "no-store",
+        });
+
+        if (!response.ok) {
+          throw new Error(`Resume API returned ${response.status}`);
+        }
+
+        const resumes = await response.json();
+
+        if (!isMounted || !Array.isArray(resumes)) return;
+
+        const latestResume = resumes[0];
+        const latestUrl =
+          latestResume?.downloadUrl || latestResume?.fileUrl || null;
+
+        setResumeUrl(
+          typeof latestUrl === "string" && latestUrl.trim()
+            ? latestUrl
+            : null
+        );
+      } catch (error) {
+        console.error("Unable to load the latest resume:", error);
+        if (isMounted) setResumeUrl(null);
+      }
+    }
+
+    loadLatestResume();
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const handleMouseMove = (
@@ -80,23 +124,44 @@ export default function Resume() {
     `;
   };
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
+    if (!resumeUrl) {
+      alert("Resume is currently unavailable. Please try again later.");
+      return;
+    }
+
     setDownloading(true);
 
-    // Put your actual resume PDF inside /public
-    // Example: /public/Rajesh_Reddy_Resume.pdf
+    try {
+      // Fetch the latest uploaded PDF and create a local download URL.
+      const response = await fetch(resumeUrl);
 
-    const link = document.createElement("a");
-    link.href = "/Rajesh_Reddy_Resume.pdf";
-    link.download = "Rajesh_Reddy_Resume.pdf";
+      if (!response.ok) {
+        throw new Error(`Resume download failed: ${response.status}`);
+      }
 
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+      const pdfBlob = await response.blob();
+      const objectUrl = window.URL.createObjectURL(pdfBlob);
+      const link = document.createElement("a");
 
-    window.setTimeout(() => {
-      setDownloading(false);
-    }, 1200);
+      link.href = objectUrl;
+      link.download = "Rajesh_Reddy_Resume.pdf";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      window.setTimeout(() => {
+        window.URL.revokeObjectURL(objectUrl);
+      }, 1000);
+    } catch (error) {
+      console.error("Resume download error:", error);
+      // Fallback: open the hosted PDF if the browser blocks cross-origin fetch.
+      window.open(resumeUrl, "_blank", "noopener,noreferrer");
+    } finally {
+      window.setTimeout(() => {
+        setDownloading(false);
+      }, 1200);
+    }
   };
 
   return (
@@ -426,6 +491,53 @@ export default function Resume() {
                     ))}
 
                   </div>
+                </div>
+
+                {/* =================================================
+                    LATEST RESUME PDF PREVIEW
+                ================================================== */}
+
+                <div className="overflow-hidden rounded-2xl border border-cyan-400/15 bg-black/30 shadow-[0_18px_55px_rgba(0,0,0,0.28)]">
+                  <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] px-5 py-4">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-cyan-400/15 bg-cyan-400/[0.05]">
+                        <FileText size={15} className="text-cyan-300" />
+                      </div>
+                      <div>
+                        <p className="font-mono text-[8px] font-bold tracking-[0.14em] text-white">
+                          LATEST RESUME PREVIEW
+                        </p>
+                        <p className="mt-1 font-mono text-[6px] tracking-[0.1em] text-white/30">
+                          LIVE FROM ADMIN UPLOAD
+                        </p>
+                      </div>
+                    </div>
+
+                    <span className="flex items-center gap-2 font-mono text-[6px] tracking-[0.1em] text-emerald-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
+                      {resumeUrl ? "AVAILABLE" : "LOADING"}
+                    </span>
+                  </div>
+
+                  {resumeUrl ? (
+                    <iframe
+                      key={resumeUrl}
+                      src={`${resumeUrl}#toolbar=1&navpanes=0&scrollbar=1`}
+                      title="Latest uploaded resume PDF preview"
+                      className="block h-[520px] w-full bg-white sm:h-[650px]"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <div className="flex min-h-[260px] flex-col items-center justify-center gap-3 px-6 text-center">
+                      <FileText size={30} className="text-cyan-300/50" />
+                      <p className="font-mono text-[8px] tracking-[0.12em] text-white/50">
+                        RESUME PREVIEW NOT AVAILABLE
+                      </p>
+                      <p className="max-w-sm text-xs leading-6 text-white/30">
+                        Upload a PDF from the admin dashboard. The latest document will appear here automatically.
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Download */}
